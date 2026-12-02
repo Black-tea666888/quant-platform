@@ -7,6 +7,7 @@ import math
 import sys
 from datetime import date
 
+from quant_platform.quant_math import bootstrap_max_drawdown_bound, bootstrap_sharpe_ci
 from quant_platform.backtest import CostModel, run_backtest, summarize
 from quant_platform.data_sources import get_source
 from quant_platform.i18n import DEFAULT_LANG, SUPPORTED_LANGS, t
@@ -16,10 +17,10 @@ from quant_platform.strategy import (
     DEFAULT_STRATEGY, DONCHIAN_ENTRY_DAYS, DONCHIAN_EXIT_DAYS, MOMENTUM_LOOKBACK, STRATEGIES, build_position,
 )
 
-PERCENT_KEYS = {"total_return", "cagr", "max_drawdown", "exposure", "win_rate", "buy_hold"}
+PERCENT_KEYS = {"total_return", "cagr", "max_drawdown", "exposure", "win_rate", "buy_hold", "avg_trade"}
 ROW_ORDER = [
     "start_date", "end_date", "total_return", "cagr", "max_drawdown", "sharpe",
-    "sortino", "calmar", "exposure", "trades", "win_rate", "buy_hold",
+    "sortino", "calmar", "exposure", "trades", "win_rate", "profit_factor", "avg_trade", "buy_hold",
 ]
 
 
@@ -159,6 +160,12 @@ def run(args: argparse.Namespace) -> int:
     for key in ROW_ORDER:
         label = t(key, lang)
         print(f"{label:<38} {_format_value(key, stats[key], lang):>12}")
+    low, high = bootstrap_sharpe_ci(result.net_returns.iloc[1:], market.trading_days_per_year)
+    ci_text = t("not_available", lang) if math.isnan(low) else f"[{low:.2f}, {high:.2f}]"
+    print(f"{t('sharpe_ci', lang):<38} {ci_text:>12}")
+    mdd_bound = bootstrap_max_drawdown_bound(result.net_returns.iloc[1:])
+    mdd_text = t("not_available", lang) if mdd_bound != mdd_bound else f"{mdd_bound:.2%}"
+    print(f"{t('mdd_bound', lang):<38} {mdd_text:>12}")
     print("-" * 52)
     print(t("disclaimer", lang))
 

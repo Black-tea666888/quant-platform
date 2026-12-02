@@ -89,3 +89,24 @@ def test_summary_includes_sortino_and_calmar():
     stats = summarize(result, prices)
     assert stats["calmar"] == pytest.approx(stats["cagr"] / abs(stats["max_drawdown"]))
     assert not math.isnan(stats["sortino"])
+
+
+def test_profit_factor_and_average_trade_return():
+    from quant_platform.backtest import Trade, profit_factor
+
+    trades = [
+        Trade(pd.Timestamp("2024-01-02"), pd.Timestamp("2024-01-05"), 0.10),
+        Trade(pd.Timestamp("2024-01-06"), pd.Timestamp("2024-01-09"), -0.05),
+        Trade(pd.Timestamp("2024-01-10"), pd.Timestamp("2024-01-12"), 0.20),
+        Trade(pd.Timestamp("2024-01-15"), pd.Timestamp("2024-01-19"), -0.10),
+    ]
+    assert profit_factor(trades) == pytest.approx(0.30 / 0.15)
+    assert profit_factor([trades[0], trades[2]]) != profit_factor([trades[0], trades[2]])  # NaN: no losses
+
+
+def test_summary_reports_trade_statistics():
+    prices = _prices([100.0, 110.0, 90.0, 120.0, 100.0])
+    position = pd.Series([0.0, 1.0, 0.0, 1.0, 0.0])
+    result = run_backtest(prices, position, FREE)
+    stats = summarize(result, prices)
+    assert "profit_factor" in stats and "avg_trade" in stats

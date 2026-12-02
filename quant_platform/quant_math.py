@@ -162,3 +162,51 @@ def calmar_ratio(cagr: float, max_drawdown: float) -> float:
     if max_drawdown is None or math.isnan(max_drawdown) or max_drawdown == 0:
         return math.nan
     return float(cagr / abs(max_drawdown))
+
+
+def bootstrap_sharpe_ci(
+    returns: pd.Series,
+    periods_per_year: int,
+    n_boot: int = 2000,
+    level: float = 0.95,
+    seed: int = 0,
+) -> tuple[float, float]:
+    """Bootstrap confidence interval for the annualised Sharpe ratio (risk-free rate = 0).
+
+    Resamples daily returns with replacement. Returns (NaN, NaN) with fewer than 30 observations.
+    """
+    values = returns.dropna().to_numpy(dtype=float)
+    n = len(values)
+    if n < 30:
+        return math.nan, math.nan
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n, size=(n_boot, n))
+    samples = values[idx]
+    means = samples.mean(axis=1)
+    stds = samples.std(axis=1, ddof=1)
+    valid = stds > 0
+    sharpe = means[valid] / stds[valid] * math.sqrt(periods_per_year)
+    if sharpe.size == 0:
+        return math.nan, math.nan
+    alpha = (1.0 - level) / 2.0
+    low, high = np.quantile(sharpe, [alpha, 1.0 - alpha])
+    return float(low), float(high)
+
+
+def bootstrap_max_drawdown_bound(returns: pd.Series, n_boot: int = 2000, level: float = 0.95, seed: int = 0) -> float:
+    """Drawdown that the resampled paths stay above with probability `level` (negative number).
+
+    Resamples daily returns with replacement, builds an equity curve for each resample and records its
+    maximum drawdown. Returns the (1 - level) quantile of those drawdowns, i.e. the bound that
+    `level` of resampled paths do not exceed. NaN with fewer than 30 observations.
+    """
+    values = returns.dropna().to_numpy(dtype=float)
+    n = len(values)
+    if n < 30:
+        return math.nan
+    rng = np.random.default_rng(seed)
+    samples = values[rng.integers(0, n, size=(n_boot, n))]
+    equity = np.cumprod(1.0 + samples, axis=1)
+    peak = np.maximum.accumulate(equity, axis=1)
+    drawdowns = (equity / peak - 1.0).min(axis=1)
+    return float(np.quantile(drawdowns, 1.0 - level))

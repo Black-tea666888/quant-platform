@@ -89,3 +89,13 @@ def test_cli_accepts_twse_source(monkeypatch, capsys):
     monkeypatch.setattr(data_sources.TwseSource, "fetch", lambda self, symbol, start=None, end=None: fake)
     assert main(["--symbol", "2330", "--source", "twse", "--fast", "5", "--slow", "20"]) == 0
     assert "Total return" in capsys.readouterr().out
+
+
+def test_prints_sharpe_confidence_interval(csv_path, capsys):
+    assert main(["--csv", csv_path, "--fast", "5", "--slow", "20"]) == 0
+    assert "Sharpe 95% bootstrap interval" in capsys.readouterr().out
+
+
+def test_prints_max_drawdown_bound(csv_path, capsys):
+    assert main(["--csv", csv_path, "--fast", "5", "--slow", "20"]) == 0
+    assert "Max drawdown bound" in capsys.readouterr().out

@@ -76,7 +76,7 @@ def test_backtest_from_yahoo_symbol(monkeypatch):
     at = next(b for b in at.button if b.label == "Run backtest").click().run()
     assert not at.exception
     assert not at.error
-    assert len(at.metric) == 4
+    assert len(at.metric) == 12  # 4 headline + 4 ratio + 4 trade metrics
 
 
 def test_paper_from_yahoo_symbol(monkeypatch):
@@ -175,3 +175,27 @@ def test_paper_run_shows_return_metric(monkeypatch):
     assert not at.exception
     assert not at.error
     assert "Return since start" in {m.label for m in at.metric}
+
+
+def test_drawdown_view_and_date_range_run_without_error(monkeypatch):
+    _fake_yahoo(monkeypatch)
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.text_input(key="symbol").input("2330.TW").run()
+    at = next(b for b in at.button if b.label == "Run backtest").click().run()
+    assert not at.exception
+    # switch to the drawdown view and hide buy & hold
+    at.radio(key="bt_view").set_value("Drawdown").run()
+    at.checkbox(key="bt_show_bh").uncheck().run()
+    assert not at.exception
+    assert not at.error
+    assert len(at.metric) == 12
+
+
+def test_backtest_results_hide_when_inputs_change(monkeypatch):
+    _fake_yahoo(monkeypatch)
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.text_input(key="symbol").input("2330.TW").run()
+    at = next(b for b in at.button if b.label == "Run backtest").click().run()
+    assert len(at.metric) == 12
+    at.text_input(key="symbol").input("2317.TW").run()
+    assert len(at.metric) == 0

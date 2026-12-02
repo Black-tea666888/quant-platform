@@ -193,6 +193,26 @@ python -m quant_platform.cli --symbol 2330.TW --start 2015-01-01 --fast 20 --slo
 python -m quant_platform.cli --csv prices.csv --fast 10 --slow 50 --discount 0.6
 ```
 
+## 量化數學工具（風險平價、因子 IC、績效比率）
+
+以下指令皆讀取本機 CSV（需含 `date`、`close` 欄位），不需連網。
+
+風險平價權重（每個標的貢獻相同風險；共變異數採 Ledoit-Wolf 收縮估計）：
+
+```
+python -m quant_platform.risk_parity_cli --csv A=a.csv --csv B=b.csv --csv C=c.csv
+```
+
+動能因子 IC 檢驗（過去報酬能否預測下一期報酬？）：
+
+```
+python -m quant_platform.ic_cli --csv A=a.csv --csv B=b.csv --csv C=c.csv --lookback 20 --horizon 5
+```
+
+回測輸出另含 Sortino、Calmar、獲利因子、平均每筆報酬、夏普比率的 95% bootstrap 區間，以及最大回撤的 bootstrap 上界（95% 重抽樣路徑不超過的回撤）。
+
+注意：IC 與夏普區間僅描述你提供的資料，並不代表策略未來會有效。
+
 ## 測試
 ```bash
 pytest -q

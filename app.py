@@ -17,6 +17,8 @@ import pandas as pd
 import streamlit as st
 
 from quant_platform.accounts import AccountError, AccountStore
+from quant_platform.quant_math import bootstrap_sharpe_ci
+from quant_platform.report import build_report_html
 from quant_platform.backtest import CostModel, run_backtest, summarize
 from quant_platform.data import clean_prices
 from quant_platform.data_sources import get_source
@@ -31,7 +33,7 @@ from quant_platform.strategy import (
     DEFAULT_STRATEGY, DONCHIAN_ENTRY_DAYS, DONCHIAN_EXIT_DAYS, MOMENTUM_LOOKBACK, STRATEGIES, build_position,
 )
 
-PERCENT_KEYS = {"total_return", "cagr", "max_drawdown", "exposure", "win_rate", "buy_hold"}
+PERCENT_KEYS = {"total_return", "cagr", "max_drawdown", "exposure", "win_rate", "buy_hold", "avg_trade"}
 TW_LOT_SIZE = 1000
 DEFAULT_START = "2015-01-01"
 
@@ -96,6 +98,15 @@ def _render_backtest(lang: str, market_code: str, source: tuple, run: bool, stra
         st.error(str(exc))
         return
 
+    dmin, dmax = prices["date"].min().date(), prices["date"].max().date()
+    picked = st.date_input(t("ui_range", lang), value=(dmin, dmax), min_value=dmin, max_value=dmax, key="bt_range")
+    if isinstance(picked, (tuple, list)) and len(picked) == 2:
+        start_d, end_d = picked
+        prices = prices[(prices["date"].dt.date >= start_d) & (prices["date"].dt.date <= end_d)].reset_index(drop=True)
+    if len(prices) < 2:
+        st.error(t("error_bad_date", lang))
+        return
+
     market = get_market(market_code)
     costs = CostModel.from_market(market, discount=discount)
     position = build_position(strategy, prices["close"], **params)
@@ -108,13 +119,35 @@ def _render_backtest(lang: str, market_code: str, source: tuple, run: bool, stra
     cols[2].metric(t("max_drawdown", lang), _format("max_drawdown", stats["max_drawdown"], lang))
     cols[3].metric(t("buy_hold", lang), _format("buy_hold", stats["buy_hold"], lang))
 
+    low, high = bootstrap_sharpe_ci(result.net_returns.iloc[1:], market.trading_days_per_year)
+    ci_text = t("not_available", lang) if low != low else f"[{low:.2f}, {high:.2f}]"
+    cols2 = st.columns(4)
+    cols2[0].metric(t("sharpe", lang), _format("sharpe", stats["sharpe"], lang), help=t("help_sharpe", lang))
+    cols2[1].metric(t("sortino", lang), _format("sortino", stats["sortino"], lang), help=t("help_sortino", lang))
+    cols2[2].metric(t("calmar", lang), _format("calmar", stats["calmar"], lang), help=t("help_calmar", lang))
+    cols2[3].metric(t("sharpe_ci", lang), ci_text, help=t("help_sharpe_ci", lang))
+    cols3 = st.columns(4)
+    cols3[0].metric(t("profit_factor", lang), _format("profit_factor", stats["profit_factor"], lang), help=t("help_profit_factor", lang))
+    cols3[1].metric(t("avg_trade", lang), _format("avg_trade", stats["avg_trade"], lang))
+    cols3[2].metric(t("win_rate", lang), _format("win_rate", stats["win_rate"], lang))
+    cols3[3].metric(t("trades", lang), str(stats["trades"]))
+
     st.subheader(t("ui_equity", lang))
     buy_hold = prices["close"] / prices["close"].iloc[0]
     comparison = pd.DataFrame(
         {t("ui_strategy_curve", lang): result.equity.to_numpy(), t("ui_buy_hold_curve", lang): buy_hold.to_numpy()},
         index=result.equity.index,
     )
-    st.line_chart(comparison)
+    view_options = [t("ui_view_equity", lang), t("ui_view_drawdown", lang)]
+    view = st.radio(t("ui_chart_view", lang), view_options, horizontal=True, key="bt_view")
+    show_bh = st.checkbox(t("ui_show_buy_hold", lang), value=True, key="bt_show_bh")
+    if view == view_options[1]:
+        chart = pd.DataFrame({t("ui_strategy_curve", lang): (result.equity / result.equity.cummax() - 1.0).to_numpy()}, index=result.equity.index)
+        if show_bh:
+            chart[t("ui_buy_hold_curve", lang)] = (buy_hold / buy_hold.cummax() - 1.0).to_numpy()
+        st.line_chart(chart)
+    else:
+        st.line_chart(comparison if show_bh else comparison.drop(columns=[t("ui_buy_hold_curve", lang)]))
     with st.expander(t("ui_assumptions", lang)):
         st.markdown(t("ui_assumptions_body", lang))
 
@@ -151,6 +184,22 @@ def _render_backtest(lang: str, market_code: str, source: tuple, run: bool, stra
             for trade in result.trades
         ],
         columns=["entry_date", "exit_date", "return"],
+    )
+    report_html = build_report_html(
+        f"{strategy} — {market.code}",
+        result.equity,
+        stats,
+        result.trades,
+        lang=lang,
+        benchmark=buy_hold.set_axis(result.equity.index).rename("buy_hold"),
+        subtitle=f"{market.name} · {market.currency}",
+    )
+    st.download_button(
+        t("ui_download_report", lang),
+        data=report_html,
+        file_name="report.html",
+        mime="text/html",
+        key="bt_download_report",
     )
     st.download_button(
         t("ui_download_trades", lang),
@@ -531,7 +580,8 @@ def main() -> None:
             t("ui_discount", lang), min_value=0.01, max_value=1.0,
             value=_qp_float("discount", 1.0, 0.01, 1.0), step=0.05,
         )
-        run = st.button(t("ui_run", lang), type="primary", use_container_width=True)
+        clicked = st.button(t("ui_run", lang), type="primary", use_container_width=True)
+        run = clicked
 
     if not _require_login(lang):
         st.stop()
@@ -553,8 +603,13 @@ def main() -> None:
     tab_backtest, tab_paper, tab_validation, tab_portfolio = st.tabs(
         [t("tab_backtest", lang), t("tab_paper", lang), t("tab_validation", lang), t("tab_portfolio", lang)]
     )
+    # Backtest results stay on screen for the same inputs; changing any input requires a new run.
+    bt_sig = repr((market_code, symbol.strip(), start.strip(), source_name, getattr(uploaded, "name", None), strategy, sorted(params.items()), discount))
+    if run:
+        st.session_state["bt_sig"] = bt_sig
+    bt_run = run or st.session_state.get("bt_sig") == bt_sig
     with tab_backtest:
-        _render_backtest(lang, market_code, source, run, strategy, params, discount)
+        _render_backtest(lang, market_code, source, bt_run, strategy, params, discount)
     with tab_paper:
         _render_paper(lang, market_code, source, run, strategy, params, discount)
     with tab_validation:

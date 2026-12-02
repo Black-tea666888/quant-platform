@@ -106,6 +106,13 @@ def _extract_trades(dates: pd.Series, held: pd.Series, net: pd.Series) -> list[T
     return trades
 
 
+def profit_factor(trades: list) -> float:
+    """Gross winnings divided by gross losses over closed trades. NaN when there are no losing trades."""
+    gains = sum(t.return_ for t in trades if t.return_ > 0)
+    losses = -sum(t.return_ for t in trades if t.return_ < 0)
+    return float(gains / losses) if losses > 0 else float("nan")
+
+
 def summarize(result: BacktestResult, prices: pd.DataFrame, periods_per_year: int = TRADING_DAYS) -> dict:
     """Key statistics for a backtest, plus buy-and-hold for comparison (gross of costs)."""
     eq = result.equity
@@ -133,5 +140,7 @@ def summarize(result: BacktestResult, prices: pd.DataFrame, periods_per_year: in
         "exposure": float(result.position.mean()),
         "trades": len(closed),
         "win_rate": len(wins) / len(closed) if closed else float("nan"),
+        "profit_factor": profit_factor(closed),
+        "avg_trade": float(np.mean([t.return_ for t in closed])) if closed else float("nan"),
         "buy_hold": buy_hold,
     }

@@ -6,6 +6,8 @@ import pandas as pd
 import pytest
 
 from quant_platform.quant_math import (
+    bootstrap_max_drawdown_bound,
+    bootstrap_sharpe_ci,
     calmar_ratio,
     factor_ic,
     ic_summary,
@@ -159,3 +161,45 @@ def test_calmar_known_value():
 
 def test_calmar_zero_drawdown_is_nan():
     assert math.isnan(calmar_ratio(0.3, 0.0))
+
+
+# ---- bootstrap Sharpe interval ----
+
+def test_bootstrap_interval_is_ordered_and_covers_a_strong_edge():
+    rng = np.random.default_rng(3)
+    r = pd.Series(rng.normal(0.002, 0.01, size=500))   # clearly positive drift
+    low, high = bootstrap_sharpe_ci(r, periods_per_year=252, n_boot=500)
+    assert low < high
+    assert low > 0
+
+
+def test_bootstrap_interval_contains_zero_for_pure_noise():
+    rng = np.random.default_rng(4)
+    r = pd.Series(rng.normal(0.0, 0.01, size=500))
+    low, high = bootstrap_sharpe_ci(r, periods_per_year=252, n_boot=500)
+    assert low < 0 < high
+
+
+def test_bootstrap_interval_is_nan_with_too_few_observations():
+    low, high = bootstrap_sharpe_ci(pd.Series([0.01] * 10), periods_per_year=252)
+    assert math.isnan(low) and math.isnan(high)
+
+
+def test_bootstrap_is_reproducible_with_same_seed():
+    rng = np.random.default_rng(9)
+    r = pd.Series(rng.normal(0.001, 0.01, size=300))
+    assert bootstrap_sharpe_ci(r, 252, n_boot=200, seed=1) == bootstrap_sharpe_ci(r, 252, n_boot=200, seed=1)
+
+
+def test_drawdown_bound_is_negative_and_worse_for_noisier_returns():
+    rng = np.random.default_rng(12)
+    calm = pd.Series(rng.normal(0.0005, 0.005, size=400))
+    wild = pd.Series(rng.normal(0.0005, 0.03, size=400))
+    calm_bound = bootstrap_max_drawdown_bound(calm, n_boot=500)
+    wild_bound = bootstrap_max_drawdown_bound(wild, n_boot=500)
+    assert calm_bound < 0 and wild_bound < 0
+    assert wild_bound < calm_bound
+
+
+def test_drawdown_bound_is_nan_with_too_few_observations():
+    assert math.isnan(bootstrap_max_drawdown_bound(pd.Series([0.01] * 5)))

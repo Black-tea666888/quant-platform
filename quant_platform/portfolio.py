@@ -4,6 +4,10 @@ Rules:
 - Only long positions. Unallocated weight stays in cash, which earns 0.
 - Weights are decided at a bar's close and executed at that same close (matches the single-asset engine).
 - Between rebalances, holdings drift with prices. Rebalance dates come from `freq`.
+- With time-varying weights (for example SMA signals), a symbol whose target drops to 0 is sold at that
+  bar's close even between rebalances, and a symbol whose target turns positive is bought with available
+  cash, up to its target. Scheduled rebalances still reset every weight to its target.
+- Buys never spend more cash than the account has (costs included), so cash does not go negative.
 - Fractional shares are allowed. Use a lot size in live trading.
 - Only dates where every symbol has a price are used (inner join), so no price is invented.
 """
@@ -120,32 +124,56 @@ def run_portfolio(
     trades = 0
     log: list[dict] = []
 
+    def trade(i: int, j: int, delta_value: float) -> None:
+        nonlocal cash, total_costs, traded_notional, trades
+        price_j = prices[i][j]
+        if delta_value > 0:
+            cost = delta_value * costs.buy_rate
+            cash -= delta_value + cost
+            shares[j] += delta_value / price_j
+            side = "BUY"
+        else:
+            sell_value = -delta_value
+            cost = sell_value * costs.sell_rate
+            cash += sell_value - cost
+            shares[j] -= sell_value / price_j
+            if abs(shares[j]) < 1e-12:
+                shares[j] = 0.0
+            side = "SELL"
+        total_costs += cost
+        traded_notional += abs(delta_value)
+        trades += 1
+        log.append({"date": dates[i].date().isoformat(), "symbol": symbols[j], "side": side, "value": round(abs(delta_value), 6), "cost": round(cost, 6)})
+
+    def buy_within_cash(i: int, wanted: dict[int, float]) -> None:
+        """Buy the wanted values, scaled down together if cash (after buy costs) cannot cover them all."""
+        need = sum(wanted.values())
+        if need <= 1e-12:
+            return
+        scale = min(1.0, max(cash, 0.0) / (need * (1 + costs.buy_rate)))
+        for j, v in wanted.items():
+            if v * scale > 1e-12:
+                trade(i, j, v * scale)
+
+    prev_active = np.zeros(len(symbols), dtype=bool)
     for i in range(n):
         price = prices[i]
+        active = targets[i] > 0
         if flags[i]:
             value = cash + float(shares @ price)
-            target_value = targets[i] * value
-            current_value = shares * price
-            for j, symbol in enumerate(symbols):
-                delta_value = target_value[j] - current_value[j]
-                if abs(delta_value) < 1e-12:
-                    continue
-                if delta_value > 0:
-                    cost = delta_value * costs.buy_rate
-                    cash -= delta_value + cost
-                    shares[j] += delta_value / price[j]
-                    side = "BUY"
-                else:
-                    sell_value = -delta_value
-                    cost = sell_value * costs.sell_rate
-                    cash += sell_value - cost
-                    shares[j] -= sell_value / price[j]
-                    side = "SELL"
-                total_costs += cost
-                traded_notional += abs(delta_value)
-                trades += 1
-                log.append({"date": dates[i].date().isoformat(), "symbol": symbol, "side": side, "value": round(abs(delta_value), 6), "cost": round(cost, 6)})
+            delta = targets[i] * value - shares * price
+            for j in range(len(symbols)):  # sells first, so their cash can pay for the buys
+                if delta[j] < -1e-12:
+                    trade(i, j, float(delta[j]))
+            buy_within_cash(i, {j: float(delta[j]) for j in range(len(symbols)) if delta[j] > 1e-12})
             rebalances += 1
+        elif (active != prev_active).any():
+            value = cash + float(shares @ price)
+            for j in range(len(symbols)):
+                if not active[j] and shares[j] > 0:
+                    trade(i, j, -float(shares[j] * price[j]))
+            buy_within_cash(i, {j: float(targets[i][j] * value) for j in range(len(symbols)) if active[j] and shares[j] <= 0})
+        prev_active = active
         equity_values[i] = cash + float(shares @ price)
         total_value = equity_values[i]
         held_weights[i] = (shares * price) / total_value if total_value > 0 else 0.0

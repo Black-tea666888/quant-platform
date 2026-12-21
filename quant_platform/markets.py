@@ -24,6 +24,7 @@ class Market:
     commission: float = 0.0          # brokerage fee rate per side
     sell_tax: float = 0.0            # transaction tax on sells
     default_slippage: float = 0.0005 # assumed one-way slippage
+    min_commission: float = 0.0      # smallest fee per order, in the market's currency (0 = none)
 
 
 MARKETS: dict[str, Market] = {
@@ -34,6 +35,7 @@ MARKETS: dict[str, Market] = {
         timezone="Asia/Taipei",
         ticker_suffix=".TW",
         commission=0.001425,   # 0.1425% per side, before any broker discount
+        min_commission=20.0,   # brokers charge at least NT$20 per order
         sell_tax=0.003,        # 0.3% on sells for ordinary stocks (ETFs differ)
     ),
     "US": Market(

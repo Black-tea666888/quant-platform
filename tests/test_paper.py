@@ -139,3 +139,27 @@ def test_no_retry_once_a_position_is_held():
     account = PaperAccount.new(1050.0)
     orders = advance(account, prices, pd.Series([1.0, 1.0, 1.0]), FREE, lot_size=1)
     assert len(orders) == 1
+
+
+def test_minimum_fee_applies_to_small_orders():
+    costs = CostModel(commission=0.001425, discount=1.0, sell_tax=0.0, slippage=0.0, min_commission=20.0)
+    account = PaperAccount.new(10_000.0)
+    orders = advance(account, _prices([100.0]), pd.Series([0.1]), costs, lot_size=1)
+    # 10 shares = 1,000 TWD; 0.1425% would be 1.43, but the minimum is 20.
+    assert orders[0]["fee"] == pytest.approx(20.0)
+    assert account.cash == pytest.approx(10_000.0 - 1_000.0 - 20.0)
+
+
+def test_minimum_fee_never_overdraws_cash():
+    costs = CostModel(commission=0.001425, discount=1.0, sell_tax=0.0, slippage=0.0, min_commission=20.0)
+    account = PaperAccount.new(1_000.0)
+    advance(account, _prices([100.0]), pd.Series([1.0]), costs, lot_size=1)
+    # 10 shares would cost 1,000 + 20; only 9 fit.
+    assert account.shares == 9
+    assert account.cash >= 0
+
+
+def test_taiwan_market_has_twenty_dollar_minimum():
+    from quant_platform.markets import get_market
+    assert CostModel.from_market(get_market("TW")).min_commission == 20.0
+    assert CostModel.from_market(get_market("US")).min_commission == 0.0

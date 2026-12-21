@@ -25,6 +25,7 @@ class PaperAccount:
     shares: float = 0.0
     last_date: str | None = None
     target_weight: float = 0.0  # last target acted on; trades happen only when this changes
+    waiting_to_enter: bool = False  # target is long but cash could not buy one lot yet; retried each bar
     orders: list[dict] = field(default_factory=list)
     equity_curve: list[dict] = field(default_factory=list)
 
@@ -86,7 +87,7 @@ class PaperAccount:
 
     @classmethod
     def from_dict(cls, data: dict) -> "PaperAccount":
-        return cls(**data)
+        return cls(**data)  # older state files have no waiting_to_enter; the default (False) applies
 
     def save(self, path: str | Path) -> None:
         Path(path).write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
@@ -115,9 +116,12 @@ def advance(
         price = float(row.close)
         target = float(position.iloc[i])
         # Act only when the signal changes, so daily equity drift does not cause constant tiny trades.
-        if target != account.target_weight:
+        # The exception: a long signal that could not buy anything yet (one lot cost more than the cash)
+        # is retried on each new bar, so the account enters once the price or cash allows it.
+        if target != account.target_weight or account.waiting_to_enter:
             order = account.rebalance(date, price, target, costs, lot_size)
             account.target_weight = target
+            account.waiting_to_enter = target > 0 and account.shares == 0
             if order:
                 new_orders.append(order)
         account.equity_curve.append({"date": date, "equity": round(account.equity(price), 6)})

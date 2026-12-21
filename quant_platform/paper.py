@@ -68,6 +68,8 @@ class PaperAccount:
             gross = sell * fill
             fee = _fee(gross, costs)
             tax = gross * costs.sell_tax
+            if costs.whole_currency_fees:
+                tax = math.floor(tax)
             self.cash += gross - fee - tax
             self.shares -= sell
             side = "SELL"
@@ -102,7 +104,10 @@ class PaperAccount:
 
 def _fee(gross: float, costs: CostModel) -> float:
     """Brokerage fee for one order: the rate after discount, but never below the market's minimum."""
-    return max(gross * costs.commission * costs.discount, costs.min_commission)
+    fee = gross * costs.commission * costs.discount
+    if costs.whole_currency_fees:
+        fee = math.floor(fee)
+    return max(fee, costs.min_commission)
 
 
 def advance(

@@ -11,7 +11,7 @@ from quant_platform.quant_math import bootstrap_max_drawdown_bound, bootstrap_sh
 from quant_platform.backtest import CostModel, run_backtest, summarize
 from quant_platform.data_sources import get_source
 from quant_platform.i18n import DEFAULT_LANG, SUPPORTED_LANGS, t
-from quant_platform.markets import MARKETS, Market, get_market, load_market_file
+from quant_platform.markets import MARKETS, Market, get_market, load_market_file, sell_tax_for
 from quant_platform.risk import RiskRules, apply_risk_overlay
 from quant_platform.strategy import (
     DEFAULT_STRATEGY, DONCHIAN_ENTRY_DAYS, DONCHIAN_EXIT_DAYS, MOMENTUM_LOOKBACK, STRATEGIES, build_position,
@@ -121,6 +121,7 @@ def _validate(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None
 def run(args: argparse.Namespace) -> int:
     market = load_market_file(args.market_file) if args.market_file else get_market(args.market)
 
+    symbol = None
     if args.csv:
         prices = get_source("csv").fetch(args.csv)
     else:
@@ -130,7 +131,7 @@ def run(args: argparse.Namespace) -> int:
     costs = CostModel(
         commission=market.commission if args.commission is None else args.commission,
         discount=args.discount,
-        sell_tax=market.sell_tax if args.sell_tax is None else args.sell_tax,
+        sell_tax=sell_tax_for(market, symbol) if args.sell_tax is None else args.sell_tax,
         slippage=market.default_slippage if args.slippage is None else args.slippage,
     )
 

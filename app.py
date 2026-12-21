@@ -108,7 +108,7 @@ def _render_backtest(lang: str, market_code: str, source: tuple, run: bool, stra
         return
 
     market = get_market(market_code)
-    costs = CostModel.from_market(market, discount=discount)
+    costs = CostModel.from_market(market, discount=discount, symbol=source[0] or None)
     position = build_position(strategy, prices["close"], **params)
     result = run_backtest(prices, position, costs)
     stats = summarize(result, prices, periods_per_year=market.trading_days_per_year)
@@ -251,7 +251,7 @@ def _render_paper(lang: str, market_code: str, source: tuple, run_hint: bool, st
             raise ValueError(t("paper_market_mismatch", lang, state=account.market, market=market.code))
         account.market = account.market or market.code
 
-        costs = CostModel.from_market(market, discount=discount)
+        costs = CostModel.from_market(market, discount=discount, symbol=source[0] or None)
         lot_size = TW_LOT_SIZE if market.code == "TW" else 1
         position = build_position(strategy, prices["close"], **params)
         orders = advance(account, prices, position, costs, lot_size=lot_size)
@@ -365,7 +365,7 @@ def _render_validation(lang: str, source: tuple, discount: float, market_code: s
             raise ValueError(t("error_wf_grid", lang))
         prices = _load_prices(lang, *source)
         market = get_market(market_code)
-        costs = CostModel.from_market(market, discount=discount)
+        costs = CostModel.from_market(market, discount=discount, symbol=source[0] or None)
         result = walk_forward(
             prices, combos, costs,
             periods_per_year=market.trading_days_per_year,

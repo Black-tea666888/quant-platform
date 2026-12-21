@@ -102,3 +102,40 @@ def test_no_churn_while_signal_is_unchanged():
 def test_rejects_capital_not_positive():
     with pytest.raises(ValueError):
         PaperAccount.new(0)
+
+
+def test_buy_is_retried_when_one_lot_becomes_affordable():
+    # 150,000 cash cannot buy a 1,000-share lot at 200, but can at 140. The signal stays long the whole time.
+    prices = _prices([200.0, 180.0, 140.0, 150.0])
+    account = PaperAccount.new(150_000.0)
+    orders = advance(account, prices, pd.Series([1.0, 1.0, 1.0, 1.0]), FREE, lot_size=1000)
+    assert [o["date"] for o in orders] == ["2024-01-03"]
+    assert account.shares == 1000
+    assert account.waiting_to_enter is False
+
+
+def test_retry_survives_saving_and_loading(tmp_path):
+    path = tmp_path / "paper.json"
+    account = PaperAccount.new(150_000.0)
+    advance(account, _prices([200.0]), pd.Series([1.0]), FREE, lot_size=1000)
+    assert account.shares == 0 and account.waiting_to_enter
+    account.save(path)
+    again = PaperAccount.load(path)
+    orders = advance(again, _prices([200.0, 140.0]), pd.Series([1.0, 1.0]), FREE, lot_size=1000)
+    assert len(orders) == 1 and again.shares == 1000
+
+
+def test_old_state_files_without_retry_flag_still_load(tmp_path):
+    path = tmp_path / "old.json"
+    data = PaperAccount.new(1000.0).to_dict()
+    data.pop("waiting_to_enter")
+    path.write_text(__import__("json").dumps(data), encoding="utf-8")
+    assert PaperAccount.load(path).waiting_to_enter is False
+
+
+def test_no_retry_once_a_position_is_held():
+    # A partial position counts as entered, so price moves do not trigger top-up orders.
+    prices = _prices([100.0, 90.0, 80.0])
+    account = PaperAccount.new(1050.0)
+    orders = advance(account, prices, pd.Series([1.0, 1.0, 1.0]), FREE, lot_size=1)
+    assert len(orders) == 1

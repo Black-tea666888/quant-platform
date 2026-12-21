@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             prices = get_source(args.source).fetch(args.symbol, args.start, args.end)
 
-        costs = CostModel.from_market(market, discount=args.discount)
+        costs = CostModel.from_market(market, discount=args.discount, symbol=args.symbol)
         lot_size = args.lot_size if args.lot_size is not None else (1000 if market.code == "TW" else 1)
         position = build_position(
             args.strategy, prices["close"], fast=args.fast, slow=args.slow,

@@ -25,6 +25,7 @@ class CostModel:
     sell_tax: float = 0.003       # securities transaction tax on sells (0.3% for stocks, ETFs differ)
     slippage: float = 0.0005      # assumed one-way slippage
     min_commission: float = 0.0   # smallest fee per order in currency; used by paper trading, which knows order sizes
+    whole_currency_fees: bool = False  # paper trading drops fractions of a currency unit from fees and tax
 
     @property
     def buy_rate(self) -> float:
@@ -35,14 +36,20 @@ class CostModel:
         return self.commission * self.discount + self.sell_tax + self.slippage
 
     @classmethod
-    def from_market(cls, market, discount: float = 1.0, slippage: float | None = None) -> "CostModel":
-        """Build costs from a Market profile (see quant_platform.markets)."""
+    def from_market(cls, market, discount: float = 1.0, slippage: float | None = None, symbol: str | None = None) -> "CostModel":
+        """Build costs from a Market profile (see quant_platform.markets).
+
+        Pass `symbol` so an ETF gets its own sell tax (in Taiwan 0.1% instead of 0.3%).
+        """
+        from quant_platform.markets import sell_tax_for
+
         return cls(
             commission=market.commission,
             discount=discount,
-            sell_tax=market.sell_tax,
+            sell_tax=sell_tax_for(market, symbol),
             slippage=market.default_slippage if slippage is None else slippage,
             min_commission=getattr(market, "min_commission", 0.0),
+            whole_currency_fees=getattr(market, "whole_currency_fees", False),
         )
 
 

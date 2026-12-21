@@ -25,6 +25,9 @@ class Market:
     sell_tax: float = 0.0            # transaction tax on sells
     default_slippage: float = 0.0005 # assumed one-way slippage
     min_commission: float = 0.0      # smallest fee per order, in the market's currency (0 = none)
+    etf_sell_tax: float | None = None  # sell tax for ETFs when it differs from stocks (None = same as stocks)
+    etf_code_prefix: str = ""        # a symbol whose code starts with this is treated as an ETF ("" = none)
+    whole_currency_fees: bool = False  # paper orders drop fractions of a dollar from fees and taxes
 
 
 MARKETS: dict[str, Market] = {
@@ -36,6 +39,9 @@ MARKETS: dict[str, Market] = {
         ticker_suffix=".TW",
         commission=0.001425,   # 0.1425% per side, before any broker discount
         min_commission=20.0,   # brokers charge at least NT$20 per order
+        etf_sell_tax=0.001,    # 0.1% securities transaction tax on ETF sells
+        etf_code_prefix="00",  # Taiwan ETF codes start with 00, e.g. 0050, 00878
+        whole_currency_fees=True,  # fees and tax are charged in whole NT dollars, fractions dropped
         sell_tax=0.003,        # 0.3% on sells for ordinary stocks (ETFs differ)
     ),
     "US": Market(
@@ -48,6 +54,20 @@ MARKETS: dict[str, Market] = {
         sell_tax=0.0,          # regulatory fees are small; verify and add if needed
     ),
 }
+
+
+def is_etf(market: Market, symbol: str | None) -> bool:
+    """True when the symbol's code (before any '.TW'-style suffix) marks it as an ETF in this market."""
+    if not symbol or not market.etf_code_prefix:
+        return False
+    return symbol.strip().upper().split(".")[0].startswith(market.etf_code_prefix)
+
+
+def sell_tax_for(market: Market, symbol: str | None = None) -> float:
+    """Sell tax for a symbol: the ETF rate for ETFs when the market has one, otherwise the stock rate."""
+    if market.etf_sell_tax is not None and is_etf(market, symbol):
+        return market.etf_sell_tax
+    return market.sell_tax
 
 
 def get_market(code: str) -> Market:

@@ -163,3 +163,14 @@ def test_taiwan_market_has_twenty_dollar_minimum():
     from quant_platform.markets import get_market
     assert CostModel.from_market(get_market("TW")).min_commission == 20.0
     assert CostModel.from_market(get_market("US")).min_commission == 0.0
+
+
+def test_taiwan_fees_and_tax_drop_fractions_of_a_dollar():
+    from quant_platform.markets import get_market
+    costs = CostModel.from_market(get_market("TW"), slippage=0.0)
+    account = PaperAccount.new(1_000_000.0)
+    orders = advance(account, _prices([123.45, 123.45]), pd.Series([1.0, 0.0]), costs, lot_size=1000)
+    buy, sell = orders
+    # 8 lots = 987,600; 0.1425% = 1,407.33 -> 1,407. Sell tax 0.3% = 2,962.8 -> 2,962.
+    assert buy["fee"] == 1407
+    assert sell["fee"] == 1407 and sell["tax"] == 2962

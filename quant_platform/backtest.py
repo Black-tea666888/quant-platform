@@ -24,6 +24,7 @@ class CostModel:
     discount: float = 1.0         # broker discount, e.g. 0.6 for a 6-折 deal
     sell_tax: float = 0.003       # securities transaction tax on sells (0.3% for stocks, ETFs differ)
     slippage: float = 0.0005      # assumed one-way slippage
+    min_commission: float = 0.0   # smallest fee per order in currency; used by paper trading, which knows order sizes
 
     @property
     def buy_rate(self) -> float:
@@ -41,6 +42,7 @@ class CostModel:
             discount=discount,
             sell_tax=market.sell_tax,
             slippage=market.default_slippage if slippage is None else slippage,
+            min_commission=getattr(market, "min_commission", 0.0),
         )
 
 

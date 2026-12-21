@@ -51,10 +51,13 @@ class PaperAccount:
             fill = price * (1 + costs.slippage)
             affordable = math.floor(self.cash / (fill * (1 + costs.commission * costs.discount)) / lot_size) * lot_size
             delta = min(delta, affordable)
+            # The minimum fee can make the last lot unaffordable; drop lots until the order fits the cash.
+            while delta > 0 and delta * fill + _fee(delta * fill, costs) > self.cash:
+                delta -= lot_size
             if delta <= 0:
                 return None
             gross = delta * fill
-            fee = gross * costs.commission * costs.discount
+            fee = _fee(gross, costs)
             tax = 0.0
             self.cash -= gross + fee
             self.shares += delta
@@ -63,7 +66,7 @@ class PaperAccount:
             sell = -delta
             fill = price * (1 - costs.slippage)
             gross = sell * fill
-            fee = gross * costs.commission * costs.discount
+            fee = _fee(gross, costs)
             tax = gross * costs.sell_tax
             self.cash += gross - fee - tax
             self.shares -= sell
@@ -95,6 +98,11 @@ class PaperAccount:
     @classmethod
     def load(cls, path: str | Path) -> "PaperAccount":
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+def _fee(gross: float, costs: CostModel) -> float:
+    """Brokerage fee for one order: the rate after discount, but never below the market's minimum."""
+    return max(gross * costs.commission * costs.discount, costs.min_commission)
 
 
 def advance(

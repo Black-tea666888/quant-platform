@@ -147,3 +147,28 @@ def test_cli_runs_paper_config(tmp_path, capsys):
     cfg.write_text(json.dumps(_base(strategies=[{"name": "s1", "csv": csv, "fast": 5, "slow": 20}])), encoding="utf-8")
     assert main(["--config", str(cfg), "--state-dir", str(tmp_path / "s")]) == 0
     assert "No real orders were placed" in capsys.readouterr().out
+
+
+def test_symbol_is_optional_and_validated():
+    assert parse_config(_base()).strategies[0].symbol is None
+    cfg = parse_config(_base(strategies=[{"name": "s1", "csv": "x.csv", "symbol": " 0050.TW ", "fast": 5, "slow": 20}]))
+    assert cfg.strategies[0].symbol == "0050.TW"
+    with pytest.raises(BotConfigError):
+        parse_config(_base(strategies=[{"name": "s1", "csv": "x.csv", "symbol": "", "fast": 5, "slow": 20}]))
+
+
+def test_etf_symbol_pays_the_lower_taiwan_sell_tax(tmp_path):
+    # Same prices and rule; the only difference is that one strategy says it trades an ETF.
+    csv = _write_csv(tmp_path / "x.csv", n=200, seed=3)
+    strategies = [
+        {"name": "stock", "csv": csv, "symbol": "2330.TW", "fast": 5, "slow": 20},
+        {"name": "etf", "csv": csv, "symbol": "0050.TW", "fast": 5, "slow": 20},
+    ]
+    config = parse_config(_base(market="TW", lot_size=1, capital=2_000_000, strategies=strategies))
+    run_once(config, tmp_path / "state")
+    stock = json.loads((tmp_path / "state" / "stock.json").read_text(encoding="utf-8"))
+    etf = json.loads((tmp_path / "state" / "etf.json").read_text(encoding="utf-8"))
+    stock_tax = sum(o["tax"] for o in stock["orders"])
+    etf_tax = sum(o["tax"] for o in etf["orders"])
+    assert stock_tax > 0
+    assert etf_tax == pytest.approx(stock_tax / 3, rel=0.05)

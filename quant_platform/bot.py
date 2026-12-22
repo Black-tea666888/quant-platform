@@ -41,7 +41,7 @@ from quant_platform.strategy import sma_crossover
 
 ALLOWED_MODE = "paper"
 TOP_LEVEL_KEYS = {"mode", "market", "capital", "discount", "lot_size", "strategies"}
-STRATEGY_KEYS = {"name", "csv", "fast", "slow", "stop_loss", "daily_loss_limit", "max_drawdown_halt"}
+STRATEGY_KEYS = {"name", "csv", "symbol", "fast", "slow", "stop_loss", "daily_loss_limit", "max_drawdown_halt"}
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -56,6 +56,7 @@ class StrategyConfig:
     fast: int
     slow: int
     rules: RiskRules
+    symbol: str | None = None  # optional stock code, used only to pick costs (Taiwan ETFs pay 0.1% sell tax)
 
 
 @dataclass(frozen=True)
@@ -120,12 +121,15 @@ def parse_config(raw: dict) -> BotConfig:
         csv = str(item.get("csv", ""))
         if not csv:
             raise BotConfigError(f"{name}: csv is required")
+        symbol = item.get("symbol")
+        if symbol is not None and (not isinstance(symbol, str) or not symbol.strip()):
+            raise BotConfigError(f"{name}: symbol must be a non-empty string, e.g. \"0050.TW\"")
         rules = RiskRules(
             stop_loss=item.get("stop_loss"),
             daily_loss_limit=item.get("daily_loss_limit"),
             max_drawdown_halt=item.get("max_drawdown_halt"),
         )
-        strategies.append(StrategyConfig(name=name, csv=csv, fast=fast, slow=slow, rules=rules))
+        strategies.append(StrategyConfig(name=name, csv=csv, fast=fast, slow=slow, rules=rules, symbol=symbol.strip() if symbol else None))
 
     return BotConfig(market=market, capital=capital, discount=discount, lot_size=lot_size, strategies=strategies)
 
@@ -135,7 +139,6 @@ def run_once(config: BotConfig, state_dir: str | Path, log_path: str | Path | No
     state_dir = Path(state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
     market = get_market(config.market)
-    costs = CostModel.from_market(market, discount=config.discount)
     per_strategy_capital = config.capital / len(config.strategies)
     summaries: list[dict] = []
 
@@ -149,6 +152,7 @@ def run_once(config: BotConfig, state_dir: str | Path, log_path: str | Path | No
             account = PaperAccount.new(per_strategy_capital)
             account.market = market.code
 
+        costs = CostModel.from_market(market, discount=config.discount, symbol=strategy.symbol)
         prices = get_source("csv").fetch(strategy.csv)
         raw_position = sma_crossover(prices["close"], fast=strategy.fast, slow=strategy.slow)
         position = apply_risk_overlay(prices["close"], raw_position, strategy.rules)

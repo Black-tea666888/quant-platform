@@ -114,6 +114,8 @@ python -m quant_platform.cli --csv prices.csv --fast 20 --slow 60 --report repor
 python -m quant_platform.bot --config examples/bot.example.json --state-dir state --log bot.log
 ```
 
+- 每個策略可加 `"symbol": "0050.TW"`（選填），只用來決定成本：台股 ETF 賣出證交稅 0.1%，沒填則用股票的 0.3%。
+
 - 設定檔的 `mode` 必須是 `"paper"`，其他值會被拒絕。
 - 沒有券商連線，也不會替其他人下單或推薦標的。
 - 每個策略有獨立的狀態檔，重複執行只會處理新的 K 線。

@@ -91,3 +91,36 @@ def test_overfit_warning_flags_large_degradation():
 def test_walk_forward_rejects_short_data():
     with pytest.raises(ValueError):
         walk_forward(_prices([1.0] * 50), make_grid([2], [5]), FREE, 252, train_bars=40, test_bars=40)
+
+
+def test_first_test_window_pays_to_enter_a_position():
+    # Prices rise steadily, so SMA 5/20 is already long when the first test window starts.
+    # The walk-forward account starts in cash, so its first out-of-sample bar must pay the buy cost.
+    closes = [100.0 + i for i in range(100)]
+    costs = CostModel(commission=0.01, discount=1.0, sell_tax=0.0, slippage=0.0)
+    wf = walk_forward(_prices(closes), [(5, 20)], costs, 252, train_bars=60, test_bars=20)
+    first = wf.oos_returns.iloc[0]
+    assert first == pytest.approx(closes[60] / closes[59] - 1 - 0.01)
+
+
+def test_parameter_switch_charges_the_real_trade():
+    # Window 1 picks a rule that ends flat; window 2 picks one that is long. Switching means buying.
+    from quant_platform.validation import _trade_cost
+    costs = CostModel(commission=0.01, discount=1.0, sell_tax=0.02, slippage=0.0)
+    assert _trade_cost(1.0, costs) == pytest.approx(0.01)
+    assert _trade_cost(-1.0, costs) == pytest.approx(0.03)
+    assert _trade_cost(0.0, costs) == 0.0
+
+
+def test_unchanged_parameters_cost_the_same_as_one_backtest():
+    # With one parameter pair, stitching windows must equal one continuous backtest over the test bars,
+    # apart from the entry at the very first test bar.
+    from quant_platform.backtest import run_backtest
+    from quant_platform.strategy import sma_crossover
+    prices = _prices(_random_walk(300, seed=4))
+    costs = CostModel()
+    wf = walk_forward(prices, [(5, 20)], costs, 252, train_bars=100, test_bars=50)
+    full = run_backtest(prices, sma_crossover(prices["close"], 5, 20), costs).net_returns.reset_index(drop=True)
+    stitched = wf.oos_returns.reset_index(drop=True)
+    expected = full.iloc[100:100 + len(stitched)].reset_index(drop=True)
+    assert np.allclose(stitched.iloc[1:].values, expected.iloc[1:].values)

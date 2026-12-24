@@ -104,6 +104,7 @@ def walk_forward(
     result = WalkForwardResult()
     oos_parts: list[pd.Series] = []
     start = 0
+    actual_held = 0.0  # position really held going into the next test window (the account starts in cash)
 
     while start + train_bars + test_bars <= len(prices):
         train_end_idx = start + train_bars
@@ -117,8 +118,18 @@ def walk_forward(
         # Indicators use only past bars, so the full history up to this window's end is safe to use.
         upto = prices.iloc[:test_end_idx].reset_index(drop=True)
         position = sma_crossover(upto["close"], fast=fast, slow=slow)
-        net = run_backtest(upto, position, costs).net_returns.reset_index(drop=True)
-        test_returns = net.iloc[train_end_idx:test_end_idx]
+        bt = run_backtest(upto, position, costs)
+        net = bt.net_returns.reset_index(drop=True)
+        held = bt.position.reset_index(drop=True)
+        test_returns = net.iloc[train_end_idx:test_end_idx].copy()
+        # The engine charges the first test bar as if the new parameters had always been running.
+        # In a walk-forward the account arrives holding what the previous window held (cash at the
+        # start), so charge the trade from that position instead.
+        first = train_end_idx
+        assumed = _trade_cost(held.iloc[first] - held.iloc[first - 1], costs)
+        real = _trade_cost(held.iloc[first] - actual_held, costs)
+        test_returns.iloc[0] += assumed - real
+        actual_held = float(held.iloc[test_end_idx - 1])
         oos_parts.append(pd.Series(test_returns.values, index=prices["date"].iloc[train_end_idx:test_end_idx].values))
 
         oos_stats = stats_from_returns(test_returns, periods_per_year)
@@ -140,6 +151,10 @@ def walk_forward(
     result.oos_stats = stats_from_returns(result.oos_returns, periods_per_year)
     result.warnings = overfit_warnings(result.windows, result.oos_stats)
     return result
+
+
+def _trade_cost(change: float, costs: CostModel) -> float:
+    return max(change, 0.0) * costs.buy_rate + max(-change, 0.0) * costs.sell_rate
 
 
 def overfit_warnings(windows: list[WalkForwardWindow], oos_stats: dict) -> list[str]:
